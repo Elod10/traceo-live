@@ -17,6 +17,7 @@ import fr.gotraceo.live.data.PositionReader
 import fr.gotraceo.live.data.ProximityState
 import fr.gotraceo.live.data.WidgetConfig
 import fr.gotraceo.live.data.WidgetState
+import fr.gotraceo.live.ui.BackgroundDataActivity
 import fr.gotraceo.live.ui.ConfigureActivity
 import fr.gotraceo.live.ui.NearbyChoiceActivity
 
@@ -52,16 +53,21 @@ object WidgetRenderer {
         // Sans position exacte, le toucher mène à la configuration, qui la redemande.
         val canLocate = isAuto && PositionReader(context).hasPreciseAccess
         val density = context.resources.displayMetrics.density * renderScale
+        val blocked = backgroundBlocked(context, fixedFormat, state, proximity)
 
         fun viewsFor(size: WidgetSize): RemoteViews {
             val (width, height) = size
-            val model = model(context, config, state, hasApiKey, refreshing, width, height, now, fixedFormat, auto, proximity)
+            val model = model(
+                context, config, state, hasApiKey, refreshing, width, height, now, fixedFormat, auto, proximity, blocked,
+            )
             val views = RemoteViews(context.packageName, R.layout.widget_canvas)
             views.setImageViewBitmap(R.id.widget_image, WidgetPainter.paint(context, model, width, height, density))
             views.setContentDescription(R.id.widget_image, describe(context, model))
             val needsConfiguration = model.notice?.kind == NoticeKind.NOT_CONFIGURED || model.notice?.kind == NoticeKind.RECONFIGURE
             val click = when {
                 needsConfiguration || (isAuto && !canLocate) -> configurePendingIntent(context, widgetId)
+                BackgroundData.opensSheet(isAuto, blocked, model.notice?.kind == NoticeKind.BACKGROUND_DATA) ->
+                    backgroundDataPendingIntent(context, widgetId)
                 isAuto && auto?.isChoiceOpen(now) == true -> choicePendingIntent(context, widgetId)
                 isAuto -> locatePendingIntent(context, widgetId)
                 else -> refreshPendingIntent(context, widgetId)
@@ -76,7 +82,22 @@ object WidgetRenderer {
         return RemoteViews(landscape, portrait)
     }
 
-    /** Le widget tel qu'il apparaît sur l'écran d'accueil, pour l'accueil et la configuration. */
+    /**
+     * Vrai si la dernière actualisation du widget a échoué faute de réseau et qu'Android restreint les
+     * données en arrière-plan. Le statut d'Android est relu à chaque dessin : le message disparaît au
+     * dessin qui suit la levée de la restriction.
+     */
+    fun backgroundBlocked(
+        context: Context,
+        fixedFormat: WidgetFormat?,
+        state: WidgetState?,
+        proximity: ProximityState?,
+    ): Boolean = BackgroundData.isBlocked(fixedFormat, state, proximity) { WidgetUpdater.needsBackgroundDataAccess(context) }
+
+    /**
+     * Le widget tel qu'il apparaît sur l'écran d'accueil, pour l'accueil et la configuration.
+     * @param backgroundBlocked laissé à faux par la configuration, dont les requêtes se font appli ouverte
+     */
     fun preview(
         context: Context,
         config: WidgetConfig?,
@@ -88,8 +109,11 @@ object WidgetRenderer {
         fixedFormat: WidgetFormat?,
         auto: AutoState? = null,
         proximity: ProximityState? = null,
+        backgroundBlocked: Boolean = false,
     ): WidgetPreview {
-        val model = model(context, config, state, hasApiKey, false, widthDp, heightDp, now, fixedFormat, auto, proximity)
+        val model = model(
+            context, config, state, hasApiKey, false, widthDp, heightDp, now, fixedFormat, auto, proximity, backgroundBlocked,
+        )
         val density = context.resources.displayMetrics.density
         return WidgetPreview(WidgetPainter.paint(context, model, widthDp, heightDp, density), describe(context, model))
     }
@@ -106,6 +130,7 @@ object WidgetRenderer {
         fixedFormat: WidgetFormat?,
         auto: AutoState?,
         proximity: ProximityState?,
+        backgroundBlocked: Boolean,
     ): WidgetModel {
         val isAuto = config?.auto == true
         val night = isNight(context)
@@ -115,13 +140,16 @@ object WidgetRenderer {
             else -> auto?.hint(now)
         }
         return if (fixedFormat == WidgetFormat.PROXIMITE) {
-            WidgetModels.buildProximity(config, proximity, refreshing, widthDp, heightDp, now, night, hint)
+            WidgetModels.buildProximity(
+                config, proximity, refreshing, widthDp, heightDp, now, night, hint, backgroundBlocked,
+            )
         } else {
             WidgetModels.build(
                 config, state, hasApiKey, refreshing, widthDp, heightDp, now, fixedFormat,
                 autoHint = hint,
                 autoDistanceM = auto?.distanceM.takeIf { isAuto },
                 night = night,
+                backgroundBlocked = backgroundBlocked,
             )
         }
     }
@@ -194,6 +222,7 @@ object WidgetRenderer {
             NoticeKind.LOADING -> context.getString(R.string.widget_loading)
             NoticeKind.NO_DEPARTURE -> model.stopName + ". " + context.getString(R.string.widget_no_departure)
             NoticeKind.ERROR -> model.stopName + ". " + notice.detail.orEmpty()
+            NoticeKind.BACKGROUND_DATA -> model.stopName + ". " + context.getString(R.string.widget_background_data)
         }
     }
 
@@ -203,6 +232,17 @@ object WidgetRenderer {
             .setData(Uri.parse("traceolive://widget/refresh/$widgetId"))
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
         return PendingIntent.getBroadcast(
+            context, widgetId, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun backgroundDataPendingIntent(context: Context, widgetId: Int): PendingIntent {
+        val intent = Intent(context, BackgroundDataActivity::class.java)
+            .setData(Uri.parse("traceolive://widget/background/$widgetId"))
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        return PendingIntent.getActivity(
             context, widgetId, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

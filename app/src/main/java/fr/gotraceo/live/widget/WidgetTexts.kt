@@ -27,11 +27,18 @@ object WidgetTexts {
         // La taille du widget fixe le nombre de lignes connues du format À proximité. Celle du portrait :
         // l'orientation de l'écran au moment où la notification est écrite ne dit rien de l'écran d'accueil.
         val (width, height) = WidgetRenderer.widgetSizes(manager.getAppWidgetOptions(widgetId)).portrait
+        val state = prefs.state(widgetId)
+        val proximity = prefs.proximity(widgetId)
+        val blocked = WidgetRenderer.backgroundBlocked(context, format, state, proximity)
         return if (format == WidgetFormat.PROXIMITE) {
-            val model = WidgetModels.buildProximity(config, prefs.proximity(widgetId), false, width, height, now, night = true)
+            val model = WidgetModels.buildProximity(
+                config, proximity, false, width, height, now, night = true, backgroundBlocked = blocked,
+            )
             WidgetText(config, model, null)
         } else {
-            val model = WidgetModels.build(config, prefs.state(widgetId), prefs.hasApiKey, false, width, height, now, format)
+            val model = WidgetModels.build(
+                config, state, prefs.hasApiKey, false, width, height, now, format, backgroundBlocked = blocked,
+            )
             WidgetText(config, model, UiText.lineTitle(config.line))
         }
     }
@@ -43,5 +50,6 @@ object WidgetTexts {
         NoticeKind.LOADING -> context.getString(R.string.widget_loading)
         NoticeKind.NO_DEPARTURE -> context.getString(R.string.widget_no_departure)
         NoticeKind.ERROR -> notice.detail ?: context.getString(R.string.notification_error)
+        NoticeKind.BACKGROUND_DATA -> context.getString(R.string.notification_background_data)
     }
 }

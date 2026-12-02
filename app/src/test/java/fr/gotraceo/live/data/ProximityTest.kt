@@ -180,6 +180,33 @@ class ProximityTest {
     }
 
     @Test
+    fun onlyAFailureOfTheNetworkIsRememberedAsSuch() {
+        fun failing(error: Throwable) =
+            collect(listOf(ranked("1")), rows = 1, previous = previous) { Result.failure(error) }.first
+        assertTrue(failing(IOException("Réseau")).networkError)
+        assertFalse(failing(TraceoException(TraceoException.Kind.UNAVAILABLE, "Indisponible")).networkError)
+        assertFalse(collect(listOf(ranked("1")), rows = 1, answer = ::soon).first.networkError)
+        // Une des deux lignes répond, ou le serveur répond en erreur : le réseau passe.
+        val before = previous.copy(error = "Réseau", networkError = true)
+        val two = listOf(ranked("1"), ranked("2"))
+        fun mixed(second: Result<PassageSnapshot>) = collect(two, rows = 2, previous = before) {
+            if (it.line.shortName == "1") Result.failure(IOException("Réseau")) else second
+        }.first
+        assertFalse(mixed(Result.success(PassageSnapshot(listOf(dep(3))))).networkError)
+        assertFalse(mixed(Result.failure(TraceoException(TraceoException.Kind.UNAVAILABLE, "Indisponible"))).networkError)
+    }
+
+    @Test
+    fun aMissingStopIndexIsAFailureThatKeepsThePreviousLines() {
+        val state = Proximity.failed(previous, now, listOf(IOException("Réseau")))
+        assertEquals("Erreur : Réseau", state.error)
+        assertTrue(state.networkError)
+        assertEquals(previous.entries, state.entries)
+        assertEquals(now, state.attemptedAt)
+        assertEquals(previous.fetchedAt, state.fetchedAt)
+    }
+
+    @Test
     fun withoutNetworkTheOtherLinesAreNotAsked() {
         val (_, batches) = collect((1..6).map { ranked("$it") }, rows = 2) { Result.failure(IOException("Réseau")) }
         assertEquals(1, batches.size)
@@ -275,9 +302,12 @@ class ProximityTest {
             error = "Panne",
             dataAt = 3L,
             fresh = false,
+            networkError = true,
         )
         assertEquals(state, ProximityState.fromJson(JSONObject(state.toJson().toString())))
         val direct = ProximityState(1L, 2L, emptyList())
         assertEquals(direct, ProximityState.fromJson(JSONObject(direct.toJson().toString())))
+        val older = JSONObject(state.toJson().toString()).apply { remove("networkError") }
+        assertFalse(ProximityState.fromJson(older).networkError)
     }
 }

@@ -55,6 +55,8 @@ data class ProximityState(
     val error: String? = null,
     val dataAt: Long? = null,
     val fresh: Boolean? = null,
+    /** Comme [WidgetState.networkError]. */
+    val networkError: Boolean = false,
 ) {
     val isSnapshot: Boolean get() = fresh != null
 
@@ -65,6 +67,7 @@ data class ProximityState(
         .putOpt("error", error)
         .putOpt("dataAt", dataAt)
         .putOpt("fresh", fresh)
+        .put("networkError", networkError)
 
     companion object {
         fun fromJson(o: JSONObject): ProximityState {
@@ -76,6 +79,7 @@ data class ProximityState(
                 error = o.optStringOrNull("error"),
                 dataAt = o.optLongOrNull("dataAt"),
                 fresh = if (o.has("fresh") && !o.isNull("fresh")) o.optBoolean("fresh") else null,
+                networkError = o.optBoolean("networkError", false),
             )
         }
     }
@@ -99,6 +103,20 @@ object Proximity {
     /** Les lignes à montrer, dans l'ordre du classement. */
     fun visible(entries: List<ProximityEntry>, now: Long, rows: Int): List<ProximityEntry> =
         entries.filter { it.pinned || hasPassageSoon(upcoming(it.departures, now), now) }.take(rows)
+
+    /**
+     * Aucune réponse : un 429, un 503 ou une panne de réseau ne durent pas, on garde les dernières données.
+     * @param errors au moins une erreur
+     */
+    fun failed(previous: ProximityState?, now: Long, errors: List<Throwable>) = ProximityState(
+        fetchedAt = previous?.fetchedAt ?: 0L,
+        attemptedAt = now,
+        entries = previous?.entries.orEmpty(),
+        error = WidgetStates.errorMessage(errors.first()),
+        dataAt = previous?.dataAt,
+        fresh = previous?.fresh,
+        networkError = errors.all(DataSources::isNetworkFailure),
+    )
 
     /**
      * Interroge les lignes dans l'ordre du classement, par lots, jusqu'à remplir le widget. Il suffit donc
@@ -138,15 +156,7 @@ object Proximity {
         }
 
         if (snapshots.isEmpty() && errors.isNotEmpty()) {
-            // Un 429, un 503 ou une panne de réseau ne durent pas : on garde les dernières données.
-            return ProximityState(
-                fetchedAt = previous?.fetchedAt ?: 0L,
-                attemptedAt = now,
-                entries = previous?.entries.orEmpty(),
-                error = WidgetStates.errorMessage(errors.first()),
-                dataAt = previous?.dataAt,
-                fresh = previous?.fresh,
-            )
+            return failed(previous, now, errors)
         }
         val nothingToShow = visible(entries, now, rows).isEmpty()
         return ProximityState(

@@ -142,6 +142,36 @@ class PassageSourceTest {
     }
 
     @Test
+    fun onlyAFailureOfTheNetworkIsRememberedAsSuch() {
+        fun from(results: List<Result<PassageSnapshot>>) =
+            WidgetStates.from(config(), results, previous(), NOW, removeTerminusArrivals = true)
+        val network = Result.failure<PassageSnapshot>(TraceoException(TraceoException.Kind.NETWORK, "Réseau"))
+        val server = Result.failure<PassageSnapshot>(TraceoException(TraceoException.Kind.UNAVAILABLE, "Indisponible"))
+        val success = Result.success(PassageSnapshot(listOf(dep("Château de Vincennes", 2))))
+        assertTrue(from(listOf(network)).networkError)
+        assertTrue(from(listOf(network, network)).networkError)
+        assertFalse(from(listOf(server)).networkError)
+        // Une réponse du serveur, même en erreur, prouve que le réseau passe.
+        assertFalse(from(listOf(network, server)).networkError)
+        assertFalse(from(listOf(network, success)).networkError)
+        assertFalse(from(listOf(success)).networkError)
+        assertFalse(from(listOf(network, Result.success(PassageSnapshot(emptyList())))).networkError)
+        // La cause d'un échec précédent ne reste pas.
+        val before = previous().copy(error = "Réseau", networkError = true)
+        for (results in listOf(listOf(success), listOf(server))) {
+            assertFalse(WidgetStates.from(config(), results, before, NOW, removeTerminusArrivals = true).networkError)
+        }
+    }
+
+    @Test
+    fun networkErrorSurvivesJsonAndIsFalseInOlderStates() {
+        val failed = previous().copy(error = "Réseau", networkError = true)
+        assertEquals(failed, WidgetState.fromJson(JSONObject(failed.toJson().toString())))
+        val older = JSONObject(failed.toJson().toString()).apply { remove("networkError") }
+        assertFalse(WidgetState.fromJson(older).networkError)
+    }
+
+    @Test
     fun unknownStopDropsTheLastDataToShowTheMessage() {
         val state = WidgetStates.from(
             config(), failure(TraceoException.Kind.NOT_FOUND, "Reconfigurez."), previous(), NOW, removeTerminusArrivals = true,

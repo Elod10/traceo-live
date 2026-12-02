@@ -268,6 +268,8 @@ data class WidgetState(
     val dataAt: Long? = null,
     /** Faux si le relevé est ancien ; null si la source répond en direct. */
     val fresh: Boolean? = null,
+    /** Vrai si la dernière tentative a échoué faute de réseau, pour toutes ses requêtes. */
+    val networkError: Boolean = false,
 ) {
     /** Vrai si les passages viennent d'un relevé de la source, et non d'une réponse en direct. */
     val isSnapshot: Boolean get() = fresh != null
@@ -279,6 +281,7 @@ data class WidgetState(
         .putOpt("error", error)
         .putOpt("dataAt", dataAt)
         .putOpt("fresh", fresh)
+        .put("networkError", networkError)
 
     companion object {
         fun fromJson(o: JSONObject): WidgetState {
@@ -293,6 +296,8 @@ data class WidgetState(
                 // Absents des états enregistrés avant l'arrivée de Tracéo.
                 dataAt = o.optLongOrNull("dataAt"),
                 fresh = if (o.has("fresh") && !o.isNull("fresh")) o.optBoolean("fresh") else null,
+                // Absent des états enregistrés jusqu'à la 2.0.7.
+                networkError = o.optBoolean("networkError", false),
             )
         }
     }

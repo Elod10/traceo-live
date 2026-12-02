@@ -793,13 +793,15 @@ private class Scene(
             NoticeKind.NOT_CONFIGURED -> if (small) R.string.widget_short_not_configured else R.string.widget_tap_to_configure
             NoticeKind.RECONFIGURE -> if (small) R.string.widget_short_reconfigure else R.string.widget_reconfigure_body
             NoticeKind.NO_DEPARTURE -> if (small) R.string.widget_short_no_departure else R.string.widget_no_departure
+            NoticeKind.BACKGROUND_DATA -> if (small) R.string.widget_short_background_data else R.string.widget_background_data
             else -> if (small) R.string.widget_short_error else null
         }?.let { context.getString(it) } ?: notice.detail.orEmpty()
         val size = if (small) 12.5f else 14.5f
         val lineHeight = if (small) 15f else 18f
         val bodyTop = cy + iconHeight / 2f + (if (small) 5f else 8f)
         val maxLines = max(1, ((h - pad - bodyTop) / lineHeight).toInt())
-        val color = if (notice.kind == NoticeKind.ERROR) p.late else p.text2
+        val failed = notice.kind == NoticeKind.ERROR || notice.kind == NoticeKind.BACKGROUND_DATA
+        val color = if (failed) p.late else p.text2
         multiline(body, pad, bodyTop, w - 2f * pad, lineHeight, size, Face.MEDIUM, color, maxLines)
     }
 

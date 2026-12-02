@@ -500,6 +500,28 @@ class WidgetContentTest {
         assertEquals(NoticeKind.ERROR, model(config(metro, allDirections), state(error = "Panne")).notice?.kind)
     }
 
+    @Test
+    fun blockedBackgroundDataIsNamedOnlyWhenNothingElseCanBeShown() {
+        fun build(state: WidgetState, blocked: Boolean) = WidgetModels.build(
+            config(metro, allDirections), state, hasApiKey = true, refreshing = false,
+            widthDp = 348f, heightDp = 192f, now = now, backgroundBlocked = blocked,
+        )
+        assertEquals(NoticeKind.BACKGROUND_DATA, build(state(error = "Panne"), blocked = true).notice?.kind)
+        assertEquals(NoticeKind.ERROR, build(state(error = "Panne"), blocked = false).notice?.kind)
+        // Sans erreur, rien n'est bloqué : le widget n'a simplement aucun passage.
+        assertEquals(NoticeKind.NO_DEPARTURE, build(state(), blocked = true).notice?.kind)
+        // Des passages restent en mémoire : ils s'affichent, signalés comme périmés.
+        val stale = build(state(dep("A", 2), error = "Panne"), blocked = true)
+        assertNull(stale.notice)
+        assertTrue(stale.stale)
+        // Un widget à reconfigurer le reste : le réglage d'Android n'y changerait rien.
+        val reconfigure = WidgetModels.build(
+            config(metro, allDirections), state(error = "Panne"), hasApiKey = false, refreshing = false,
+            widthDp = 348f, heightDp = 192f, now = now, backgroundBlocked = true,
+        )
+        assertEquals(NoticeKind.RECONFIGURE, reconfigure.notice?.kind)
+    }
+
     // --- Source des données -------------------------------------------------------------------
 
     private val traceoStop = "stop_area:IDFM:71673"
@@ -965,6 +987,16 @@ class WidgetContentTest {
         assertEquals(NoticeKind.LOADING, build(null).notice?.kind)
         assertEquals(NoticeKind.NO_DEPARTURE, build(ProximityState(now, now, emptyList())).notice?.kind)
         assertEquals(NoticeKind.ERROR, build(ProximityState(now, now, emptyList(), error = "Panne")).notice?.kind)
+        val blocked = WidgetModels.buildProximity(
+            config(metro, allDirections), ProximityState(now, now, emptyList(), error = "Panne"),
+            false, 348f, 192f, now, true, backgroundBlocked = true,
+        )
+        assertEquals(NoticeKind.BACKGROUND_DATA, blocked.notice?.kind)
+        val empty = WidgetModels.buildProximity(
+            config(metro, allDirections), ProximityState(now, now, emptyList()),
+            false, 348f, 192f, now, true, backgroundBlocked = true,
+        )
+        assertEquals(NoticeKind.NO_DEPARTURE, empty.notice?.kind)
     }
 
     @Test
