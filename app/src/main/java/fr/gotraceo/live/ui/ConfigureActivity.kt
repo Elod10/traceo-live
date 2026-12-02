@@ -853,7 +853,7 @@ class ConfigureActivity : Activity() {
                         if (snapshot.viaTraceo) Directions.withoutTerminusArrivals(departures, s.name) else departures
                     }
                 },
-            )
+            ).let { Directions.withSaved(it, existing?.takeIf { saved -> saved.line.id == l.id }?.directions.orEmpty()) }
 
             val rowCount = directionOptions.size + if (oneDirectionOnly) 0 else 1
             val allItem = RowItem(

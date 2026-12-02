@@ -125,6 +125,47 @@ class DirectionsTest {
         )
     }
 
+    /** Rouvre la configuration avec ces passages, sans toucher aux cases, et rend ce qui serait enregistré. */
+    private fun reopened(saved: Map<String, Set<String>>, oneDirectionFormat: Boolean, vararg visible: String): Map<String, Set<String>> {
+        val options = Directions.withSaved(
+            Directions.buildOptions(lognes, mapOf("s" to visible.map { dep("s", it, 3) })), saved,
+        )
+        return Directions.toSelection(options, Directions.previouslySelected(options, saved, oneDirectionFormat), oneDirectionFormat)
+    }
+
+    @Test
+    fun reopeningWithoutTouchingAnythingKeepsTheNamedDirections() {
+        val settings = listOf(setOf("Poissy"), setOf("Cergy le Haut"), setOf("Poissy", "Cergy le Haut"))
+        val nights = listOf(arrayOf(), arrayOf("Poissy"), arrayOf("Torcy"), arrayOf("Poissy", "Cergy le Haut"), arrayOf("Poissy", "Torcy"))
+        for (keys in settings) for (visible in nights) for (oneDirectionFormat in listOf(true, false)) {
+            val saved = mapOf("s" to keys)
+            assertEquals("$keys, visibles : ${visible.toList()}", saved, reopened(saved, oneDirectionFormat, *visible))
+        }
+    }
+
+    @Test
+    fun aMissingSavedDirectionIsOfferedOnceAndCanBeRemoved() {
+        val options = Directions.withSaved(westOptions, mapOf("s" to setOf("POISSY", "Torcy"), "autre" to setOf("Nation")))
+        assertEquals(listOf("Poissy", "Cergy le Haut", "Torcy"), options.map { it.key })
+        assertEquals(listOf(true, false, true), options.map { it.saved })
+        assertEquals("Vers Torcy", options.last().title)
+        // Décoché, il quitte le réglage.
+        assertEquals(mapOf("s" to setOf("Poissy")), Directions.toSelection(options, options.take(1)))
+    }
+
+    @Test
+    fun aSavedDirectionReplacesTheUnknownOne() {
+        val unknown = Directions.buildOptions(lognes, mapOf("s" to emptyList()))
+        assertEquals(listOf("Poissy"), Directions.withSaved(unknown, mapOf("s" to setOf("Poissy"))).map { it.key })
+        assertEquals(unknown, Directions.withSaved(unknown, mapOf("s" to emptySet())))
+    }
+
+    @Test
+    fun withoutNamedDirectionsTheOptionsDoNotChange() {
+        assertEquals(westOptions, Directions.withSaved(westOptions, emptyMap()))
+        assertEquals(westOptions, Directions.withSaved(westOptions, mapOf("s" to emptySet())))
+    }
+
     @Test
     fun theNearestDirectionComesFirst() {
         fun first(vararg departures: Departure) = Directions.nearestFirst(departures.toList()).first().destination
