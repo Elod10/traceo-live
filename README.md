@@ -49,8 +49,10 @@ viennent toujours de **PRIM**, la plateforme d'Île-de-France Mobilités, par l'
     cache local de 7 jours.
   - **Sens** : l'application lit les prochains passages de l'arrêt choisi et propose les sens observés
     (« Vers Porte de Clignancourt »…), ou « Tous les sens ». Plusieurs sens/destinations peuvent être
-    cochés (utile pour les branches du RER), sauf sur les widgets qui n'affichent qu'un sens : Pastille,
-    Un sens, Grand chiffre, Frise et Train et voie.
+    cochés (utile pour les branches du RER). Les widgets qui n'affichent qu'un sens à la fois (Pastille,
+    Un sens, Grand chiffre, Frise et Train et voie) montrent alors le prochain passage parmi les sens
+    cochés, et la suite (« puis 8 », la frise) les mélange dans l'ordre. Un passage supprimé n'y prend pas
+    la place du prochain passage réel. « Tous les sens » n'y est pas proposé.
 - **Onze widgets au choix**, depuis la liste des widgets du lanceur ou l'application, tous
   redimensionnables :
 

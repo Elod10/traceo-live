@@ -71,6 +71,89 @@ class DirectionsTest {
         assertTrue(filtered.none { it.destination == "Saint-Germain-en-Laye" })
     }
 
+    // --- Plusieurs sens sur un format à un seul sens --------------------------------------------
+
+    private val lognes = Stop("Lognes", "Lognes", listOf("s"))
+    private val westOptions = Directions.buildOptions(
+        lognes,
+        mapOf("s" to listOf(dep("s", "Poissy", 3), dep("s", "Cergy le Haut", 8))),
+    )
+
+    @Test
+    fun severalTickedDirectionsAreNamedEvenWhenTheyAreAllThere() {
+        // Au moment du choix, aucun autre sens n'est visible : il ne faut pas enregistrer « tous ».
+        assertEquals(
+            mapOf("s" to setOf("Poissy", "Cergy le Haut")),
+            Directions.toSelection(westOptions, westOptions, nameSeveral = true),
+        )
+        assertEquals(mapOf("s" to emptySet<String>()), Directions.toSelection(westOptions, westOptions))
+        // Un sens inconnu garde tous les passages de son point d'arrêt.
+        val unknown = DirectionOption("t", null, "Point d'arrêt 2", null)
+        val poissyOnly = westOptions.take(1) + unknown
+        assertEquals(
+            mapOf("s" to setOf("Poissy"), "t" to emptySet()),
+            Directions.toSelection(poissyOnly, poissyOnly, nameSeveral = true),
+        )
+        // Le libellé enregistré les nomme aussi.
+        assertEquals("→ Poissy, Cergy le Haut", Directions.label(westOptions, westOptions, lognes, nameSeveral = true))
+        assertEquals(Directions.ALL_DIRECTIONS, Directions.label(westOptions, westOptions, lognes))
+    }
+
+    @Test
+    fun aSingleTickedDirectionIsSavedAsBefore() {
+        val only = westOptions.take(1)
+        assertEquals(Directions.toSelection(only, only), Directions.toSelection(only, only, nameSeveral = true))
+        assertEquals(mapOf("s" to setOf("Poissy")), Directions.toSelection(westOptions, only, nameSeveral = true))
+    }
+
+    @Test
+    fun reopeningAWidgetTicksWhatWasSaved() {
+        fun ticked(previous: Map<String, Set<String>>, oneDirectionFormat: Boolean) =
+            Directions.previouslySelected(westOptions, previous, oneDirectionFormat).map { it.key }
+
+        assertEquals(listOf("Poissy", "Cergy le Haut"), ticked(mapOf("s" to setOf("CERGY LE HAUT", "Poissy")), true))
+        assertEquals(listOf("Cergy le Haut"), ticked(mapOf("s" to setOf("Cergy le Haut")), true))
+        // Un widget d'avant, enregistré quand un seul sens était visible, n'en suit pas deux à la réouverture.
+        assertEquals(listOf("Poissy"), ticked(mapOf("s" to emptySet()), true))
+        assertEquals(listOf("Poissy", "Cergy le Haut"), ticked(mapOf("s" to emptySet()), false))
+        assertEquals(emptyList<String>(), ticked(mapOf("autre" to emptySet()), true))
+        // Deux points d'arrêt sans filtre : un sens recoché pour chacun.
+        val both = westOptions + DirectionOption("t", "Torcy", "Vers Torcy", null)
+        assertEquals(
+            listOf("Poissy", "Torcy"),
+            Directions.previouslySelected(both, mapOf("s" to emptySet(), "t" to emptySet()), true).map { it.key },
+        )
+    }
+
+    @Test
+    fun theNearestDirectionComesFirst() {
+        fun first(vararg departures: Departure) = Directions.nearestFirst(departures.toList()).first().destination
+
+        assertEquals("Poissy", first(dep("s", "Cergy le Haut", 8), dep("s", "Poissy", 3)))
+        assertEquals("Cergy le Haut", first(dep("s", "Cergy le Haut", 8), dep("s", "Poissy", 12)))
+        // Un sens sans passage laisse la place à l'autre.
+        assertEquals("Poissy", first(dep("s", "Poissy", 40)))
+        assertEquals(emptyList<Departure>(), Directions.nearestFirst(emptyList()))
+    }
+
+    @Test
+    fun atTheSameTimeTheChoiceDoesNotDependOnTheOrderReceived() {
+        val poissy = dep("s", "Poissy", 5)
+        val cergy = dep("s", "Cergy le Haut", 5)
+        assertEquals(listOf(cergy, poissy), Directions.nearestFirst(listOf(poissy, cergy)))
+        assertEquals(listOf(cergy, poissy), Directions.nearestFirst(listOf(cergy, poissy)))
+    }
+
+    @Test
+    fun aCancelledPassageDoesNotTakeThePlaceOfTheNextRealOne() {
+        val cancelled = dep("s", "Poissy", 3).copy(status = "cancelled")
+        val later = dep("s", "Poissy", 20).copy(status = "cancelled")
+        val cergy = dep("s", "Cergy le Haut", 8)
+        assertEquals(listOf(cergy, later), Directions.nearestFirst(listOf(cancelled, cergy, later)))
+        // Plus aucun passage réel : mieux vaut annoncer la suppression que rien.
+        assertEquals(listOf(cancelled, later), Directions.nearestFirst(listOf(cancelled, later)))
+    }
+
     @Test
     fun directionNameGroupsShortTurns() {
         val zda = "IDFM:monomodalStopPlace:1"
