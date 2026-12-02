@@ -53,7 +53,6 @@ import fr.gotraceo.live.data.WidgetState
 import fr.gotraceo.live.data.WidgetStates
 import fr.gotraceo.live.data.WidgetTheme
 import fr.gotraceo.live.data.formatDistance
-import fr.gotraceo.live.data.normalizeLabel
 import fr.gotraceo.live.widget.AutoMode
 import fr.gotraceo.live.widget.BadgeRenderer
 import fr.gotraceo.live.widget.Palettes
@@ -157,7 +156,7 @@ class ConfigureActivity : Activity() {
     /** Le format À proximité suit toujours la position : seule la permission reste à demander. */
     private val isProximity: Boolean get() = chosenFormat == WidgetFormat.PROXIMITE
 
-    /** Vrai si le format choisi n'affiche qu'un sens : un seul peut alors être coché. */
+    /** Vrai si le format choisi n'affiche qu'un sens à la fois : « Tous les sens » n'y est pas proposé. */
     private val oneDirectionOnly: Boolean get() = chosenFormat?.followsOneDirection == true
 
     private lateinit var stepBar: View
@@ -899,14 +898,9 @@ class ConfigureActivity : Activity() {
     private fun preselect(allItem: RowItem, optionItems: List<RowItem>, l: Line, s: Stop) {
         val previous = existing?.takeIf { it.line.id == l.id && it.stop.stopIds == s.stopIds }?.directions
         val wasAllDirections = previous != null && s.stopIds.all { previous[it]?.isEmpty() == true }
-        if (previous != null && !wasAllDirections) {
-            optionItems.forEach { item ->
-                val opt = item.payload as DirectionOption
-                val keys = previous[opt.stopId] ?: return@forEach
-                val key = opt.key
-                item.checked = keys.isEmpty() || (key != null && keys.any { normalizeLabel(it) == normalizeLabel(key) })
-            }
-            if (oneDirectionOnly) optionItems.filter { it.checked }.drop(1).forEach { it.checked = false }
+        if (previous != null && (oneDirectionOnly || !wasAllDirections)) {
+            val checked = Directions.previouslySelected(directionOptions, previous, oneDirectionOnly)
+            optionItems.forEach { it.checked = it.payload in checked }
         }
         // Rien à reprendre (nouveau widget, tous les sens, ou sens disparus depuis) : choix par défaut.
         if (optionItems.none { it.checked }) {
@@ -920,9 +914,7 @@ class ConfigureActivity : Activity() {
         if (item.payload === AllDirections) {
             if (item.checked) adapter.items.forEach { if (it !== item) it.checked = false }
         } else if (item.checked) {
-            adapter.items.forEach { other ->
-                if (other !== item && (oneDirectionOnly || other.payload === AllDirections)) other.checked = false
-            }
+            adapter.items.forEach { if (it.payload === AllDirections) it.checked = false }
         }
         adapter.notifyDataSetChanged()
         updateSaveEnabled()
@@ -945,8 +937,8 @@ class ConfigureActivity : Activity() {
         val s = stop ?: return null
         val selected = adapter.items.filter { it.checked }.mapNotNull { it.payload as? DirectionOption }
         val all = selected.isEmpty()
-        val directions = if (all) Directions.allDirections(s) else Directions.toSelection(directionOptions, selected)
-        val label = if (all) Directions.ALL_DIRECTIONS else Directions.label(directionOptions, selected, s)
+        val directions = if (all) Directions.allDirections(s) else Directions.toSelection(directionOptions, selected, oneDirectionOnly)
+        val label = if (all) Directions.ALL_DIRECTIONS else Directions.label(directionOptions, selected, s, oneDirectionOnly)
         return WidgetConfig(widgetId, m, l, s, directions, label, selectedTheme)
     }
 
@@ -954,7 +946,6 @@ class ConfigureActivity : Activity() {
         if (adapter.items.none { it.checked }) {
             val message = when {
                 adapter.items.none { it.checkable } -> R.string.direction_none_found
-                oneDirectionOnly -> R.string.direction_select_single
                 else -> R.string.direction_select_one
             }
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()

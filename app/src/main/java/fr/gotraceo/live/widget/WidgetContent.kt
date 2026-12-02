@@ -84,7 +84,7 @@ enum class WidgetFormat(
     val showsBothDirections: Boolean
         get() = this == COMPACT || this == DEUX_SENS || this == DEUX_SENS_LARGE || this == PROXIMITE
 
-    /** Vrai pour les formats qui n'affichent qu'un sens : la configuration n'en accepte qu'un. */
+    /** Vrai pour les formats qui n'affichent qu'un sens à la fois, même quand plusieurs sont cochés. */
     val followsOneDirection: Boolean
         get() = this == PASTILLE || this == UN_SENS || this == GRAND_CHIFFRE || this == FRISE || this == TRAIN
 
@@ -223,12 +223,21 @@ data class Passage(
         }
 }
 
-/** Les passages d'un sens ; [passages] n'est jamais vide. */
-data class DirectionGroup(val label: String, val passages: List<Passage>) {
+/**
+ * Les passages d'un sens ; [passages] n'est jamais vide.
+ *
+ * @param merged vrai quand le groupe réunit plusieurs sens cochés (cf. [WidgetContent.asOneDirection])
+ */
+data class DirectionGroup(val label: String, val passages: List<Passage>, val merged: Boolean = false) {
     val first: Passage get() = passages.first()
 
     /** Prochain passage maintenu après [first]. */
     val next: Passage? get() = passages.drop(1).firstOrNull { it.kind != WaitKind.CANCELLED }
+
+    /** Destination de [next], si le groupe réunit plusieurs sens et qu'elle diffère de celle de [first]. */
+    val nextElsewhere: String?
+        get() = next?.destination?.let(WidgetContent::shortName)
+            ?.takeIf { merged && normalizeLabel(it) != normalizeLabel(label) }
 
     /** Passages à placer sur la frise. */
     val railPassages: List<Passage> get() = WidgetContent.railOf(first, passages.drop(1))
@@ -386,6 +395,12 @@ object WidgetContent {
             .sortedBy { normalizeLabel(it.label) }
     }
 
+    /**
+     * Plusieurs sens cochés sur un format qui n'en montre qu'un, comme deux branches d'un RER : ils n'en
+     * font plus qu'un, et la suite du premier passage est le prochain passage de n'importe lequel.
+     */
+    fun asOneDirection(passages: List<Passage>): List<Passage> = passages.map { it.copy(directionKey = "") }
+
     /** Prochain passage maintenu dans le même sens que [first]. */
     fun nextPassage(passages: List<Passage>, first: Passage): Passage? =
         followers(passages, first).firstOrNull()
@@ -499,7 +514,8 @@ object WidgetContent {
                 ?.let { ", ${first.platformLabel.lowercase()} $it" }
                 .orEmpty()
             val delay = if (first.isDelayed) ", retard de ${first.delayMinutes} minutes" else ""
-            val then = group.next?.let { ", puis ${it.spokenWait}" }.orEmpty()
+            val elsewhere = group.nextElsewhere?.let { " vers $it" }.orEmpty()
+            val then = group.next?.let { ", puis ${it.spokenWait}$elsewhere" }.orEmpty()
             "Vers ${group.label} : ${first.spokenWait}$platform$delay$then."
         }
         val stale = if (model.stale) " Actualisation impossible, données de ${model.timeLabel}." else ""
@@ -553,8 +569,12 @@ object WidgetModels {
             .fitting(widthDp, heightDp, singleDirection)
         val palette = Palettes.resolve(config?.theme ?: WidgetTheme.AUTO, format, line, night)
 
-        val upcoming = if (config != null && state != null) Directions.upcoming(state.departures, now) else emptyList()
+        // Plusieurs sens cochés sur un format qui n'en montre qu'un : celui du prochain passage passe devant.
+        val nearestOnly = format.followsOneDirection && config?.followsSeveralDirections == true
+        val upcoming = (if (config != null && state != null) Directions.upcoming(state.departures, now) else emptyList())
+            .let { if (nearestOnly) Directions.nearestFirst(it) else it }
         val passages = upcoming.map { WidgetContent.passage(it, now, line?.mode.orEmpty()) }
+            .let { if (nearestOnly) WidgetContent.asOneDirection(it) else it }
         val notice = when {
             config == null -> Notice(NoticeKind.NOT_CONFIGURED)
             DataSources.route(config.stop.stopIds, hasApiKey) == PassageRoute.RECONFIGURE -> Notice(NoticeKind.RECONFIGURE)
@@ -579,7 +599,7 @@ object WidgetModels {
             line = line?.let(::badgeOf),
             stopName = stopName,
             passages = passages,
-            groups = WidgetContent.directionGroups(passages),
+            groups = WidgetContent.directionGroups(passages).map { it.copy(merged = nearestOnly) },
             timeLabel = when {
                 refreshing -> "…"
                 hint != null -> hint.label
