@@ -339,7 +339,7 @@ private class Scene(
                     text(first.clock, noteX, base, Face.REGULAR, 13.5f, p.text3, strike = true)
                 }
             }
-            mission != null && !model.stale && !first.isDelayed -> chip(mission, noteX, base, noteLimit)
+            mission != null && !model.stale -> chip(mission, noteX, base, noteLimit)
         }
     }
 
@@ -665,16 +665,17 @@ private class Scene(
         text(stop, textX, headerBase, Face.SEMI, 18f, p.text)
 
         val firstTop = top + headerHeight
-        val hasChips = model.passages.any { it.mission != null }
-        listRow(model.passages.first(), firstTop, firstHeight, padX, right, hasChips, isFirst = true)
-
         val remaining = h - top - (firstTop + firstHeight)
         val maxRows = max(1, (remaining / MIN_LIST_ROW).toInt())
         val rowHeight = min(remaining / maxRows, MAX_LIST_ROW)
-        model.passages.drop(1).take(maxRows).forEachIndexed { index, passage ->
+        val shown = model.passages.take(1 + maxRows)
+        val missions = MissionLabels.column(shown.mapNotNull { it.mission }, right - padX, ::missionWidth)
+
+        listRow(shown.first(), firstTop, firstHeight, padX, right, missions, isFirst = true)
+        shown.drop(1).forEachIndexed { index, passage ->
             val rowTop = firstTop + firstHeight + index * rowHeight
             rect(padX, rowTop, right, rowTop + 1f, p.hair)
-            listRow(passage, rowTop + 1f, rowHeight - 1f, padX, right, hasChips, isFirst = false)
+            listRow(passage, rowTop + 1f, rowHeight - 1f, padX, right, missions, isFirst = false)
         }
     }
 
@@ -684,7 +685,7 @@ private class Scene(
         height: Float,
         left: Float,
         right: Float,
-        hasChips: Boolean,
+        missions: MissionColumn?,
         isFirst: Boolean,
     ) {
         val cy = top + height / 2f
@@ -699,18 +700,18 @@ private class Scene(
         drawHero(hero, right - heroWidth, centeredBaseline(cy, hero))
 
         var textX = left
-        if (hasChips) {
+        if (missions != null) {
             val mission = passage.mission
             if (mission != null) {
-                roundRect(left, cy - 10f, left + 42f, cy + 10f, 6f, p.chip)
-                val label = fit(mission, Face.SEMI, 13f, 38f, spacing = 0.05f)
-                val labelWidth = measure(label, Face.SEMI, 13f, 0.05f)
+                val style = missions.style
+                roundRect(left, cy - 10f, left + missions.width, cy + 10f, 6f, p.chip)
+                val label = fit(mission, Face.SEMI, style.size, missions.textWidth, style.spacing)
                 text(
-                    label, left + (42f - labelWidth) / 2f, cy + 4.5f, Face.SEMI, 13f,
-                    if (cancelled) p.text3 else p.text, spacing = 0.05f, strike = cancelled,
+                    label, left + (missions.width - missionWidth(label, style)) / 2f, cy + 0.35f * style.size,
+                    Face.SEMI, style.size, if (cancelled) p.text3 else p.text, style.spacing, strike = cancelled,
                 )
             }
-            textX = left + 52f
+            textX = left + missions.width + 10f
         }
         val textWidth = right - heroWidth - 10f - textX
         val nameSize = if (isFirst) 16.5f else 15.5f
@@ -1016,16 +1017,15 @@ private class Scene(
         }
     }
 
-    /** Étiquette de mission, dessinée seulement si elle tient avant [limit]. */
+    private fun missionWidth(label: String, style: MissionStyle): Float = measure(label, Face.SEMI, style.size, style.spacing)
+
+    /** Étiquette de mission, resserrée au besoin, et dessinée seulement si elle tient avant [limit]. */
     private fun chip(label: String, x: Float, base: Float, limit: Float) {
-        val size = 12f
-        val spacing = 0.06f
-        val textWidth = measure(label, Face.SEMI, size, spacing)
-        val width = textWidth + 10f
-        if (x + width > limit) return
-        val center = base - 0.35f * size
+        val style = MissionLabels.chip(label, limit - x, ::missionWidth) ?: return
+        val width = missionWidth(label, style) + 2f * style.padding
+        val center = base - 0.35f * style.size
         roundRect(x, center - 9f, x + width, center + 9f, 5f, p.chip)
-        text(label, x + 5f, base, Face.SEMI, size, p.text2, spacing = spacing)
+        text(label, x + style.padding, base, Face.SEMI, style.size, p.text2, style.spacing)
     }
 
     private fun lateTagWidth(label: String, size: Float): Float {
