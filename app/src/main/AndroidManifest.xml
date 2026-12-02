@@ -92,6 +92,14 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@style/NearbySheet" />
+        <activity
+            android:name=".ui.BackgroundDataActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/background_data_title"
+            android:taskAffinity=""
+            android:theme="@style/NearbySheet" />
 
         <service
             android:name=".widget.DeparturesTileService"
