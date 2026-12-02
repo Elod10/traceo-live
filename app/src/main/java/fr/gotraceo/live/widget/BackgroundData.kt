@@ -7,8 +7,9 @@ import fr.gotraceo.live.data.WidgetState
  * Règles du message « Données coupées » et de sa feuille d'explication.
  *
  * Un widget est dit bloqué quand sa dernière actualisation a échoué faute de réseau et qu'Android
- * restreint les données en arrière-plan de l'appli. Le statut d'Android seul ne suffit pas (un Wi-Fi
- * non limité n'est pas touché), ni l'échec seul (mode avion, panne de réseau).
+ * restreint les données en arrière-plan de l'appli. Le statut d'Android seul ne suffit pas (les
+ * requêtes peuvent passer quand même, selon le réseau), ni l'échec seul (mode avion, panne de réseau).
+ * Un Wi-Fi ne met pas à l'abri : sur un téléphone d'essai, avec un VPN actif, elles échouaient aussi.
  */
 object BackgroundData {
 
