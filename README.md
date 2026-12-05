@@ -153,8 +153,9 @@ viennent toujours de **PRIM**, la plateforme d'Île-de-France Mobilités, par l'
 1. Télécharger l'APK :
    - pour une version taguée `vX.Y.Z`, la page **Releases** ;
    - ou, pour essayer une branche, l'onglet **Actions** du dépôt → dernier build « Build APK » →
-     artefact `TraceoLive-apk`. C'est un APK de debug : il ne s'installe pas par-dessus une version
-     de release, ni l'inverse.
+     artefact `TraceoLive-apk`. C'est un APK de debug, « Tracéo Live debug » : son identifiant
+     (`fr.gotraceo.live.debug`) diffère de celui de la release, il s'installe donc à côté d'elle,
+     avec ses propres widgets et réglages.
 2. Sur le téléphone, autoriser l'installation d'applications de sources inconnues puis ouvrir l'APK.
 3. Android 8.0 (API 26) minimum.
 

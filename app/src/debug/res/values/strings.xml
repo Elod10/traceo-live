@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Build de debug seulement : un nom distinct pour reconnaître, dans le lanceur et la liste des
+     widgets, l'application d'essai installée à côté de celle du Play Store. -->
+<resources>
+    <string name="app_name">Tracéo Live debug</string>
+</resources>

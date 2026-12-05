@@ -60,6 +60,11 @@ android {
 
     buildTypes {
         getByName("debug") {
+            // Identifiant distinct (fr.gotraceo.live.debug) : le build de debug s'installe à côté de
+            // l'application du Play Store, avec ses propres widgets, réglages et clé, au lieu de la
+            // remplacer (ce que la différence de signature interdirait de toute façon).
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
             buildConfigField("String", "TRACEO_URL", "\"$traceoDebugUrl\"")
             // Un serveur d'essai sans HTTPS n'est joignable que si le build de debug l'autorise
             // (app/src/debug/AndroidManifest.xml).
