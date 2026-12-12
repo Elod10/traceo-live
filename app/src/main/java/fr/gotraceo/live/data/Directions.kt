@@ -12,6 +12,8 @@ data class DirectionOption(
     val key: String?,
     val title: String,
     val subtitle: String?,
+    /** Vrai si ce sens est nommé dans le réglage enregistré du widget (cf. [Directions.withSaved]). */
+    val saved: Boolean = false,
 )
 
 /** Logique de choix et de filtrage des sens (sans dépendance Android). */
@@ -66,6 +68,26 @@ object Directions {
         return options
     }
 
+    /**
+     * Ajoute aux options les sens nommés dans le réglage enregistré et absents des passages du moment :
+     * rouvrir la configuration puis enregistrer ne doit pas les retirer. Ils remplacent l'option « sens
+     * inconnu » de leur point d'arrêt, qui effacerait leurs noms si on la cochait avec eux.
+     */
+    fun withSaved(options: List<DirectionOption>, previous: Map<String, Set<String>>): List<DirectionOption> {
+        fun same(option: DirectionOption, stopId: String, key: String) =
+            option.stopId == stopId && option.key != null && normalizeLabel(option.key) == normalizeLabel(key)
+
+        val known = options
+            .filterNot { it.key == null && !previous[it.stopId].isNullOrEmpty() }
+            .map { option -> option.copy(saved = previous[option.stopId].orEmpty().any { same(option, option.stopId, it) }) }
+        val missing = options.map { it.stopId }.distinct().flatMap { stopId ->
+            previous[stopId].orEmpty()
+                .filter { key -> options.none { same(it, stopId, key) } }
+                .map { DirectionOption(stopId, it, "Vers $it", "Déjà choisi, non détecté en ce moment", saved = true) }
+        }
+        return known + missing
+    }
+
     /** Sélection « tous les sens » : tous les points d'arrêt, sans filtre. */
     fun allDirections(stop: Stop): Map<String, Set<String>> =
         stop.stopIds.associateWith { emptySet<String>() }
@@ -76,6 +98,8 @@ object Directions {
      * @param nameSeveral nomme les sens cochés dès qu'il y en a plusieurs, même s'ils y sont tous : un
      *                    format à un seul sens les distingue ainsi de « Tous les sens ». Un seul sens
      *                    coché s'enregistre toujours de la même façon.
+     *
+     * Un sens déjà nommé dans le réglage le reste : même seul visible, il ne devient pas « tous ».
      */
     fun toSelection(
         options: List<DirectionOption>,
@@ -87,7 +111,8 @@ object Directions {
         options.groupBy { it.stopId }.forEach { (stopId, stopOptions) ->
             val chosen = stopOptions.filter { it in selected }
             if (chosen.isEmpty()) return@forEach
-            result[stopId] = if (chosen.any { it.key == null } || (chosen.size == stopOptions.size && !named)) {
+            val keepNames = named || chosen.any { it.saved }
+            result[stopId] = if (chosen.any { it.key == null } || (chosen.size == stopOptions.size && !keepNames)) {
                 emptySet()
             } else {
                 chosen.mapNotNull { it.key }.toCollection(LinkedHashSet())
