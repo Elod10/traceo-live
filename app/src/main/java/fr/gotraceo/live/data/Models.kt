@@ -223,6 +223,11 @@ data class WidgetConfig(
             return directions.values.flatten().map(::normalizeLabel).toSet().size == 1
         }
 
+    /** Vrai si plusieurs sens précis sont cochés : ni un seul, ni « Tous les sens ». */
+    val followsSeveralDirections: Boolean
+        get() = directions.isNotEmpty() && !isSingleDirection &&
+            !stop.stopIds.all { directions[it]?.isEmpty() == true }
+
     fun toJson(): JSONObject {
         val dirs = JSONObject()
         directions.forEach { (stopId, keys) -> dirs.put(stopId, JSONArray(keys.toList())) }

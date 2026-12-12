@@ -12,6 +12,8 @@ data class DirectionOption(
     val key: String?,
     val title: String,
     val subtitle: String?,
+    /** Vrai si ce sens est nommé dans le réglage enregistré du widget (cf. [Directions.withSaved]). */
+    val saved: Boolean = false,
 )
 
 /** Logique de choix et de filtrage des sens (sans dépendance Android). */
@@ -66,17 +68,51 @@ object Directions {
         return options
     }
 
+    /**
+     * Ajoute aux options les sens nommés dans le réglage enregistré et absents des passages du moment :
+     * rouvrir la configuration puis enregistrer ne doit pas les retirer. Ils remplacent l'option « sens
+     * inconnu » de leur point d'arrêt, qui effacerait leurs noms si on la cochait avec eux.
+     */
+    fun withSaved(options: List<DirectionOption>, previous: Map<String, Set<String>>): List<DirectionOption> {
+        fun same(option: DirectionOption, stopId: String, key: String) =
+            option.stopId == stopId && option.key != null && normalizeLabel(option.key) == normalizeLabel(key)
+
+        val known = options
+            .filterNot { it.key == null && !previous[it.stopId].isNullOrEmpty() }
+            .map { option -> option.copy(saved = previous[option.stopId].orEmpty().any { same(option, option.stopId, it) }) }
+        val missing = options.map { it.stopId }.distinct().flatMap { stopId ->
+            previous[stopId].orEmpty()
+                .filter { key -> options.none { same(it, stopId, key) } }
+                .map { DirectionOption(stopId, it, "Vers $it", "Déjà choisi, non détecté en ce moment", saved = true) }
+        }
+        return known + missing
+    }
+
     /** Sélection « tous les sens » : tous les points d'arrêt, sans filtre. */
     fun allDirections(stop: Stop): Map<String, Set<String>> =
         stop.stopIds.associateWith { emptySet<String>() }
 
-    /** Convertit les options cochées en filtre enregistrable dans [WidgetConfig.directions]. */
-    fun toSelection(options: List<DirectionOption>, selected: Collection<DirectionOption>): Map<String, Set<String>> {
+    /**
+     * Convertit les options cochées en filtre enregistrable dans [WidgetConfig.directions].
+     *
+     * @param nameSeveral nomme les sens cochés dès qu'il y en a plusieurs, même s'ils y sont tous : un
+     *                    format à un seul sens les distingue ainsi de « Tous les sens ». Un seul sens
+     *                    coché s'enregistre toujours de la même façon.
+     *
+     * Un sens déjà nommé dans le réglage le reste : même seul visible, il ne devient pas « tous ».
+     */
+    fun toSelection(
+        options: List<DirectionOption>,
+        selected: Collection<DirectionOption>,
+        nameSeveral: Boolean = false,
+    ): Map<String, Set<String>> {
+        val named = nameSeveral && selected.size > 1
         val result = LinkedHashMap<String, Set<String>>()
         options.groupBy { it.stopId }.forEach { (stopId, stopOptions) ->
             val chosen = stopOptions.filter { it in selected }
             if (chosen.isEmpty()) return@forEach
-            result[stopId] = if (chosen.any { it.key == null } || chosen.size == stopOptions.size) {
+            val keepNames = named || chosen.any { it.saved }
+            result[stopId] = if (chosen.any { it.key == null } || (chosen.size == stopOptions.size && !keepNames)) {
                 emptySet()
             } else {
                 chosen.mapNotNull { it.key }.toCollection(LinkedHashSet())
@@ -85,10 +121,34 @@ object Directions {
         return result
     }
 
+    /**
+     * Options à recocher quand on rouvre la configuration d'un widget, d'après le filtre enregistré.
+     *
+     * @param oneDirectionFormat vrai pour un format à un seul sens : un point d'arrêt sans filtre y vient
+     *                           du seul sens visible ce jour-là, et n'en recoche donc qu'un
+     */
+    fun previouslySelected(
+        options: List<DirectionOption>,
+        previous: Map<String, Set<String>>,
+        oneDirectionFormat: Boolean,
+    ): List<DirectionOption> = options.groupBy { it.stopId }.flatMap { (stopId, stopOptions) ->
+        val keys = previous[stopId]?.map(::normalizeLabel) ?: return@flatMap emptyList()
+        when {
+            keys.isNotEmpty() -> stopOptions.filter { it.key != null && normalizeLabel(it.key) in keys }
+            oneDirectionFormat -> stopOptions.take(1)
+            else -> stopOptions
+        }
+    }
+
     /** Libellé court du sens retenu, affiché dans le widget. */
-    fun label(options: List<DirectionOption>, selected: Collection<DirectionOption>, stop: Stop): String {
+    fun label(
+        options: List<DirectionOption>,
+        selected: Collection<DirectionOption>,
+        stop: Stop,
+        nameSeveral: Boolean = false,
+    ): String {
         if (selected.isEmpty()) return ALL_DIRECTIONS
-        val selection = toSelection(options, selected)
+        val selection = toSelection(options, selected, nameSeveral)
         val coversAll = stop.stopIds.all { selection[it]?.isEmpty() == true }
         val keyed = options.filter { it.key != null }
         if (coversAll && (keyed.isEmpty() || selected.containsAll(keyed))) return ALL_DIRECTIONS
@@ -152,6 +212,18 @@ object Directions {
             }
             .distinctBy { Triple(normalizeLabel(it.destination), it.displayTime, it.stopId) }
             .sortedBy { it.displayTime ?: Long.MAX_VALUE }
+
+    /**
+     * Passages de plusieurs sens suivis à la fois, le prochain réel en tête : un passage supprimé ne prend
+     * sa place que s'il n'en reste pas d'autre. À la même heure, l'ordre des noms départage, pour que le
+     * widget n'hésite pas entre deux sens d'une actualisation à l'autre.
+     */
+    fun nearestFirst(upcoming: List<Departure>): List<Departure> {
+        val sorted = upcoming.sortedWith(
+            compareBy({ it.displayTime ?: Long.MAX_VALUE }, { normalizeLabel(it.destination) }),
+        )
+        return sorted.dropWhile { it.isCancelled }.ifEmpty { sorted }
+    }
 
     /**
      * Le sens réel d'un passage. Le flux SIRI ET annonce « Retour » pour les trains Saint-Germain - Chessy

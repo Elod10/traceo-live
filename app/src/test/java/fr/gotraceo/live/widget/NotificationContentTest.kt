@@ -136,6 +136,25 @@ class NotificationContentTest {
     }
 
     @Test
+    fun severalDirectionsOnAOneDirectionWidgetReadAsOne() {
+        val config = config(metro, listOf("IDFM:1")).copy(directions = mapOf("IDFM:1" to setOf("Poissy", "Marne-la-Vallée Chessy")))
+        val model = WidgetModels.build(
+            config, state(dep("Poissy", 3), dep("Marne-la-Vallée Chessy", 8)), hasApiKey = true, refreshing = false,
+            widthDp = 84f, heightDp = 92f, now = now, fixedFormat = WidgetFormat.PASTILLE,
+        )
+        val result = NotificationContent.build(model, "RER A") { it.kind.name }!!
+        assertEquals("3 min, puis 8 min vers Marne", result.title)
+        assertEquals("Bastille → Poissy", result.text)
+        assertEquals(listOf("Vers Poissy : 3 min, puis 8 min vers Marne-la-Vallée Chessy"), result.lines)
+
+        val tile = NotificationContent.tile(model, "RER A") { it.kind.name }!!
+        assertEquals("3 min, puis 8", tile.label)
+        assertEquals("RER A → Poissy", tile.subtitle)
+        assertEquals(TileIcon("3", "min"), tile.icon)
+        assertEquals("3 min", NotificationContent.chip(model))
+    }
+
+    @Test
     fun trainsGiveTheirPlatformAndDelay() {
         val result = text(config(transilien, listOf("IDFM:1")), state(dep("Paris Nord", 4, delay = 3, platform = "2"), dep("Paris Nord", 19)))!!
         assertEquals("4 min (voie 2, retard 3 min), puis 19 min", result.title)

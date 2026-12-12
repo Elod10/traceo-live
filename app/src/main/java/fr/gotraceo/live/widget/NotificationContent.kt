@@ -82,7 +82,8 @@ object NotificationContent {
                 groups.joinToString(" · ") { compact(it.label) }
         }
         val group = groups.first()
-        val then = group.next?.let { ", puis ${wait(it)}" }.orEmpty()
+        val elsewhere = group.nextElsewhere?.let { " vers ${compact(it)}" }.orEmpty()
+        val then = group.next?.let { ", puis ${wait(it)}$elsewhere" }.orEmpty()
         val place = listOfNotNull(model.stopName.takeIf { it.isNotEmpty() }, group.label).joinToString(" → ")
         return "${wait(group.first)}${details(group.first)}$then".capitalized() to place
     }
@@ -115,7 +116,8 @@ object NotificationContent {
 
     /** « Vers Châtillon – Montrouge : 3 min (voie 2), puis 9 min » */
     fun directionLine(group: DirectionGroup): String {
-        val then = group.next?.let { ", puis ${wait(it)}" }.orEmpty()
+        val elsewhere = group.nextElsewhere?.let { " vers $it" }.orEmpty()
+        val then = group.next?.let { ", puis ${wait(it)}$elsewhere" }.orEmpty()
         return "Vers ${group.label} : ${wait(group.first)}${details(group.first)}$then"
     }
 

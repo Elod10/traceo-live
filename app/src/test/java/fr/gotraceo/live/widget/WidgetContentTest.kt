@@ -267,6 +267,33 @@ class WidgetContentTest {
         assertFalse(config(rer, mapOf("IDFM:1" to setOf("Boissy-Saint-Léger", "Marne-la-Vallée"))).isSingleDirection)
     }
 
+    @Test
+    fun severalDirectionsAreNeitherOneNorAll() {
+        val branches = mapOf("IDFM:1" to setOf("Poissy", "Cergy le Haut"))
+        assertTrue(config(rer, branches).followsSeveralDirections)
+        // Un sens nommé et un point d'arrêt dont le sens est inconnu.
+        assertTrue(config(rer, mapOf("IDFM:1" to setOf("Poissy"), "IDFM:2" to emptySet())).followsSeveralDirections)
+        assertFalse(config(metro, oneDirection).followsSeveralDirections)
+        assertFalse(config(metro, allDirections).followsSeveralDirections)
+        assertFalse(config(metro, mapOf("IDFM:1" to emptySet())).followsSeveralDirections)
+        assertFalse(config(metro, emptyMap()).followsSeveralDirections)
+        // Un arrêt à un seul point, enregistré quand un seul sens y était visible.
+        val onePoint = config(metro, mapOf("IDFM:1" to emptySet())).copy(stop = Stop("Lognes", "Lognes", listOf("IDFM:1")))
+        assertFalse(onePoint.followsSeveralDirections)
+        // Le même sens sur deux quais reste un seul sens.
+        assertFalse(config(metro, mapOf("IDFM:1" to setOf("Poissy"), "IDFM:2" to setOf("POISSY"))).followsSeveralDirections)
+    }
+
+    @Test
+    fun aOneDirectionFormatStaysSoWhenItFollowsSeveral() {
+        // Rétréci, le widget ne devient jamais un format à deux sens.
+        WidgetFormat.entries.filter { it.followsOneDirection }.forEach { format ->
+            for (width in listOf(84f, 172f, 348f)) for (height in listOf(40f, 92f, 192f)) {
+                assertTrue("$format $width×$height", format.fitting(width, height, singleDirection = false).followsOneDirection)
+            }
+        }
+    }
+
     // --- Passages ----------------------------------------------------------------------------
 
     @Test
@@ -489,6 +516,89 @@ class WidgetContentTest {
         // Tout juste à quai, il reste affiché.
         val fresh = model(config(metro, oneDirection), state(dep("Château de Vincennes", -1, atStop = true), dep("Château de Vincennes", 4)))
         assertEquals(listOf(WaitKind.AT_STOP, WaitKind.MINUTES), fresh.passages.map { it.kind })
+    }
+
+    // --- Plusieurs sens sur un format à un seul sens ---------------------------------------------
+
+    private val branches = mapOf("IDFM:1" to setOf("Poissy", "Cergy le Haut"))
+
+    private fun fixed(format: WidgetFormat, directions: Map<String, Set<String>>, vararg departures: Departure) =
+        WidgetModels.build(
+            config(rer, directions), state(*departures), hasApiKey = true, refreshing = false,
+            widthDp = format.baseWidth, heightDp = format.baseHeight, now = now, fixedFormat = format,
+        )
+
+    @Test
+    fun theNearestOfTheTickedDirectionsIsShownAndTheOthersFollow() {
+        WidgetFormat.entries.filter { it.followsOneDirection }.forEach { format ->
+            val result = fixed(
+                format, branches,
+                dep("Poissy", 2, status = "cancelled"), dep("Cergy le Haut", 3), dep("Poissy", 8),
+                dep("Poissy", 12, status = "cancelled"), dep("Cergy le Haut", 18),
+            )
+            val first = result.passages.first()
+            assertEquals("$format", "Cergy le Haut", first.destination)
+            assertEquals("$format", 8, WidgetContent.nextPassage(result.passages, first)?.minutes)
+            assertEquals("$format", listOf(3, 8, 18), WidgetContent.railPassages(result.passages, first).map { it.minutes })
+            // La notification, la tuile et la description partent de ce même passage.
+            assertEquals("$format", listOf("Cergy le Haut"), result.groups.map { it.label })
+            assertEquals("$format", first, result.groups.single().first)
+            assertEquals("$format", 8, result.groups.single().next?.minutes)
+        }
+    }
+
+    @Test
+    fun theWidgetGoesFromOneDirectionToTheOtherAsTimePasses() {
+        val departures = arrayOf(dep("Poissy", 3), dep("Cergy le Haut", 8), dep("Poissy", 18))
+        fun shownAt(minutes: Int) = WidgetModels.build(
+            config(rer, branches), state(*departures), hasApiKey = true, refreshing = false, widthDp = 84f, heightDp = 92f,
+            now = now + minutes * 60_000L, fixedFormat = WidgetFormat.PASTILLE,
+        ).passages.first().destination
+
+        assertEquals(listOf("Poissy", "Cergy le Haut", "Poissy"), listOf(0, 5, 10).map(::shownAt))
+    }
+
+    @Test
+    fun theDescriptionSaysWhereTheNextPassageGoes() {
+        val elsewhere = fixed(WidgetFormat.PASTILLE, branches, dep("Poissy", 3), dep("Cergy le Haut", 8))
+        assertTrue(WidgetContent.describe(elsewhere).contains("Vers Poissy : 3 minutes, puis 8 minutes vers Cergy le Haut."))
+        val same = fixed(WidgetFormat.PASTILLE, branches, dep("Poissy", 3), dep("POISSY", 8))
+        assertTrue(WidgetContent.describe(same).contains("Vers Poissy : 3 minutes, puis 8 minutes."))
+        val suffix = fixed(WidgetFormat.PASTILLE, branches, dep("La Défense (Grande Arche)", 3), dep("La Défense", 8))
+        assertTrue(WidgetContent.describe(suffix).contains("Vers La Défense : 3 minutes, puis 8 minutes."))
+    }
+
+    @Test
+    fun aWidgetThatFollowsOneDirectionDoesNotChange() {
+        val departures = arrayOf(dep("Poissy", 2, status = "cancelled"), dep("Poissy", 9), dep("Poissy", 20))
+        // Un sens nommé, ou un seul quai sans filtre : le passage supprimé reste annoncé.
+        listOf(mapOf("IDFM:1" to setOf("Poissy")), mapOf("IDFM:1" to emptySet())).forEach { directions ->
+            val result = fixed(WidgetFormat.PASTILLE, directions, *departures)
+            assertEquals(WaitKind.CANCELLED, result.passages.first().kind)
+            assertEquals(listOf("Poissy", "Poissy", "Poissy"), result.passages.map { it.directionKey })
+            assertFalse(result.groups.single().merged)
+        }
+        // Deux terminus d'un même sens : la description ne précise toujours pas celui du passage suivant.
+        val shortTurn = fixed(
+            WidgetFormat.PASTILLE, mapOf("IDFM:1" to setOf("Nord")),
+            dep("Terminus Nord", 3, direction = "Nord"), dep("Arrêt intermédiaire", 8, direction = "Nord"),
+        )
+        assertTrue(WidgetContent.describe(shortTurn).contains("Vers Terminus Nord : 3 minutes, puis 8 minutes."))
+    }
+
+    @Test
+    fun otherFormatsAndAllDirectionsKeepTheirGroups() {
+        val departures = arrayOf(dep("Poissy", 2, status = "cancelled"), dep("Cergy le Haut", 3), dep("Poissy", 8))
+        // La liste et les formats à deux sens montrent chaque sens coché, passages supprimés compris.
+        listOf(WidgetFormat.LISTE, WidgetFormat.COMPACT, WidgetFormat.DEUX_SENS, WidgetFormat.DEUX_SENS_LARGE).forEach { format ->
+            val result = fixed(format, branches, *departures)
+            assertEquals("$format", WaitKind.CANCELLED, result.passages.first().kind)
+            assertEquals("$format", listOf("Cergy le Haut", "Poissy"), result.groups.map { it.label })
+        }
+        // « Tous les sens » mélange des sens opposés : la suite y reste celle du sens affiché.
+        val all = fixed(WidgetFormat.PASTILLE, allDirections, dep("Poissy", 3), dep("Torcy", 5, stopId = "IDFM:2"), dep("Poissy", 11))
+        assertEquals(11, WidgetContent.nextPassage(all.passages, all.passages.first())?.minutes)
+        assertEquals(listOf("Poissy", "Torcy"), all.groups.map { it.label })
     }
 
     @Test
