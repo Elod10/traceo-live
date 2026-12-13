@@ -270,7 +270,14 @@ object AutoMode {
         val prefs = Prefs(app)
         val auto = prefs.auto(widgetId)
         val point = auto.anchor ?: auto.last
-        val ranked = withContext(Dispatchers.IO) { point?.let { rankingEnsuringIndex(app, it) } }?.list.orEmpty()
+        // Sans index, aucune ligne à interroger : ce n'est pas « aucun passage », mais un échec.
+        val missingIndex = withContext(Dispatchers.IO) { point?.let { ensureIndex(app) } }
+        if (missingIndex != null) {
+            val failed = Proximity.failed(prefs.proximity(widgetId), System.currentTimeMillis(), listOf(missingIndex))
+            prefs.saveProximity(widgetId, failed)
+            return
+        }
+        val ranked = withContext(Dispatchers.IO) { point?.let { ranking(app, it) } }?.list.orEmpty()
         val source = Sources.proximity(app)
         val parallel = Semaphore(MAX_PARALLEL_REQUESTS)
         val state = Proximity.collect(
@@ -300,17 +307,20 @@ object AutoMode {
         return listOf(sizes.portrait, sizes.landscape).maxOf { ProximityLayout.rows(it.width, it.height) }
     }
 
-    private fun rankingEnsuringIndex(context: Context, point: GeoPoint): NearbyRanking? {
+    private fun rankingEnsuringIndex(context: Context, point: GeoPoint): NearbyRanking? =
+        if (ensureIndex(context) == null) ranking(context, point) else null
+
+    /** Télécharge l'index des arrêts s'il manque ; l'erreur si c'est impossible, null s'il est là. */
+    private fun ensureIndex(context: Context): IOException? {
         val store = store(context)
-        if (store.savedAt() == null) {
-            try {
-                store.download()
-            } catch (e: IOException) {
-                Log.w(TAG, "Index des arrêts indisponible", e)
-                return null
-            }
+        if (store.savedAt() != null) return null
+        return try {
+            store.download()
+            null
+        } catch (e: IOException) {
+            Log.w(TAG, "Index des arrêts indisponible", e)
+            e
         }
-        return ranking(context, point)
     }
 
     private class Picked(val nearby: NearbyLine, val config: WidgetConfig, val state: WidgetState)

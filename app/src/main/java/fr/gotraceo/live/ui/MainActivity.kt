@@ -133,6 +133,7 @@ class MainActivity : Activity() {
             this, config, state, hasKey, widthDp, heightDp, now, format,
             auto = prefs.auto(id),
             proximity = nearby,
+            backgroundBlocked = WidgetRenderer.backgroundBlocked(this, format, state, nearby),
         )
         val density = resources.displayMetrics.density
         val available = (resources.displayMetrics.widthPixels - 2 * resources.getDimension(R.dimen.screen_padding))

@@ -247,7 +247,16 @@ enum class BadgeShape { CIRCLE, SQUARE, BUS, TRAM }
 
 data class LineBadge(val label: String, val shape: BadgeShape)
 
-enum class NoticeKind { NOT_CONFIGURED, RECONFIGURE, LOADING, NO_DEPARTURE, ERROR }
+enum class NoticeKind {
+    NOT_CONFIGURED,
+    RECONFIGURE,
+    LOADING,
+    NO_DEPARTURE,
+    ERROR,
+
+    /** Échec réseau alors qu'Android restreint les données en arrière-plan : voir [BackgroundData]. */
+    BACKGROUND_DATA,
+}
 
 /** Un sens d'une ligne du format À proximité. */
 data class ProximityDirection(val label: String, val first: Passage, val next: Passage?)
@@ -561,6 +570,7 @@ object WidgetModels {
         autoHint: AutoHint? = null,
         autoDistanceM: Int? = null,
         night: Boolean = true,
+        backgroundBlocked: Boolean = false,
     ): WidgetModel {
         val line = config?.line
         val rail = line?.mode == "rail"
@@ -580,6 +590,7 @@ object WidgetModels {
             DataSources.route(config.stop.stopIds, hasApiKey) == PassageRoute.RECONFIGURE -> Notice(NoticeKind.RECONFIGURE)
             passages.isNotEmpty() -> null
             state == null -> Notice(NoticeKind.LOADING)
+            state.error != null && backgroundBlocked -> Notice(NoticeKind.BACKGROUND_DATA)
             state.error != null -> Notice(NoticeKind.ERROR, state.error)
             else -> Notice(NoticeKind.NO_DEPARTURE)
         }
@@ -633,6 +644,7 @@ object WidgetModels {
         now: Long,
         night: Boolean,
         autoHint: AutoHint? = null,
+        backgroundBlocked: Boolean = false,
     ): WidgetModel {
         val format = WidgetFormat.PROXIMITE
         val palette = Palettes.resolve(if (night) WidgetTheme.DARK else WidgetTheme.LIGHT, format, null)
@@ -645,6 +657,7 @@ object WidgetModels {
             config == null -> Notice(NoticeKind.NOT_CONFIGURED)
             rows.isNotEmpty() -> null
             state == null -> Notice(NoticeKind.LOADING)
+            state.error != null && backgroundBlocked -> Notice(NoticeKind.BACKGROUND_DATA)
             state.error != null -> Notice(NoticeKind.ERROR, state.error)
             else -> Notice(NoticeKind.NO_DEPARTURE)
         }

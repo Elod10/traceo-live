@@ -161,6 +161,7 @@ object WidgetStates {
                 error = errorMessage(errors.first()),
                 dataAt = previous?.dataAt,
                 fresh = previous?.fresh,
+                networkError = errors.all(DataSources::isNetworkFailure),
             )
         }
         val received = snapshots.flatMap { it.departures }
